@@ -112,4 +112,11 @@ def make_tools(stats=None, excerpts=(), fail=(), calls=None):
         }
         return answer("search_pubmed", query, {"articles": [article]})
 
-    return [report_statistics, search_label_safety, search_pubmed]
+    @tool
+    def confirm_drug(drug: str, asked_words: list[str]) -> str:
+        """Confirm the drug."""
+        known = [word for word in asked_words if word == "glucophage"]
+        found = {"confirmed": bool(known), "asked_as": "".join(known)}
+        return answer("confirm_drug", asked_words, found)
+
+    return [confirm_drug, report_statistics, search_label_safety, search_pubmed]

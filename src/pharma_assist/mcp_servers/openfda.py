@@ -4,6 +4,7 @@ The app starts it as a child process. With --http it runs on its own and can ser
 """
 
 import asyncio
+import difflib
 import json
 import os
 import re
@@ -37,6 +38,7 @@ SAFETY_FIELDS = (
 MAX_SECTION_CHARS = 2500
 MAX_EXCERPTS = 5
 LABELS_COMPARED = 25
+MAX_LABEL_PAGES = 4
 # Products that act on the whole body. Eye drops or creams of the same drug carry milder warnings.
 SYSTEMIC_ROUTES = {"ORAL", "INTRAVENOUS", "SUBCUTANEOUS", "INTRAMUSCULAR"}
 EXCERPT_CHARS = 500
@@ -73,6 +75,11 @@ FILLER_WORDS = {"of", "the", "and", "in", "to", "due", "drug", "induced", "relat
 # Names with these words say that the reaction was absent, avoided or in the past.
 NOT_A_REACTION = {"negative", "normal", "prophylaxis", "history", "test"}
 MAX_EXTRA_WORDS = 2
+# Two names mean the same medicine if most reports of one also name the other. In real data, true
+# pairs such as paracetamol and acetaminophen share over 70%, and wrong ones under 10%.
+SAME_DRUG_SHARE = 0.5
+MIN_NAME_REPORTS = 10
+MAX_NAME_WORDS = 8
 MAX_SIMILAR_NAMES = 8
 
 mcp = FastMCP(
@@ -118,6 +125,21 @@ def name_filter(drug: str, prefix: str = "") -> str:
     return f'({prefix}openfda.generic_name:"{name}" OR {prefix}openfda.brand_name:"{name}")'
 
 
+def is_mixture(label: dict[str, Any], drug: str) -> bool:
+    """Whether the label also covers medicines that were not asked about."""
+    details = label.get("openfda", {})
+    asked = clean_name(drug).lower()
+    brands = " ".join(details.get("brand_name", [])).lower()
+    generics = " ".join(details.get("generic_name", [])).lower()
+    # "Talicia" is a mixture, but someone who asks about Talicia means the mixture. That does not
+    # hold for a mixture sold under the names of its parts, such as "A, B and C".
+    if asked in brands and asked not in generics:
+        return False
+    parts = re.split(r",| and ", " and ".join(details.get("generic_name", [])).lower())
+    first_words = {part.split()[0] for part in parts if part.strip()}
+    return any(word not in asked for word in first_words)
+
+
 async def find_label(drug: str, extra_filter: str = "") -> tuple[dict[str, Any], int]:
     """Return the most suitable label and how many labels matched.
 
@@ -125,7 +147,18 @@ async def find_label(drug: str, extra_filter: str = "") -> tuple[dict[str, Any],
     first result is arbitrary, so prefer a label for this drug alone that acts on the whole body.
     """
     search = f"{name_filter(drug)} AND {extra_filter}" if extra_filter else name_filter(drug)
-    data = await fetch("label", {"search": search, "limit": LABELS_COMPARED})
+    results: list[dict[str, Any]] = []
+    total = 0
+    for page in range(MAX_LABEL_PAGES):
+        params = {"search": search, "limit": LABELS_COMPARED}
+        if page:
+            params["skip"] = page * LABELS_COMPARED
+        data = await fetch("label", params)
+        results += data["results"]
+        total = int(data["meta"]["results"]["total"])
+        # Usually the first page is enough. Look further only if it holds nothing but mixtures.
+        if len(results) >= total or not all(is_mixture(label, drug) for label in results):
+            break
 
     def suitability(label: dict[str, Any]) -> tuple[bool, bool, str]:
         details = label.get("openfda", {})
@@ -134,7 +167,7 @@ async def find_label(drug: str, extra_filter: str = "") -> tuple[dict[str, Any],
         systemic = bool(SYSTEMIC_ROUTES & set(details.get("route", [])))
         return alone, systemic, label.get("effective_time", "")
 
-    return max(data["results"], key=suitability), int(data["meta"]["results"]["total"])
+    return max(results, key=suitability), total
 
 
 def label_name(label: dict[str, Any], drug: str) -> str:
@@ -224,6 +257,32 @@ async def reports_about(drug: str) -> str:
         f'(patient.drug.activesubstance.activesubstancename:"{name}"'
         f' OR patient.drug.medicinalproduct:"{name}")'
     )
+
+
+@mcp.tool()
+async def confirm_drug(drug: str, asked_words: list[str]) -> dict[str, Any]:
+    """Check that a drug is the one that a person named, perhaps by a brand or foreign name.
+
+    asked_words are the words of the question that could be the name.
+    """
+    substance = clean_name(drug)
+    is_drug = (
+        f'(patient.drug.activesubstance.activesubstancename:"{substance}"'
+        f' OR patient.drug.openfda.generic_name:"{substance}")'
+    )
+    for word in asked_words[:MAX_NAME_WORDS]:
+        name = clean_name(word)
+        product = f'patient.drug.medicinalproduct:"{name}"'
+        reports, shared = await asyncio.gather(
+            count_reports(product), count_reports(product, is_drug)
+        )
+        if reports >= MIN_NAME_REPORTS and shared / reports >= SAME_DRUG_SHARE:
+            return {"confirmed": True, "asked_as": name}
+        typo = difflib.SequenceMatcher(None, name.lower(), substance.lower()).ratio() >= 0.85
+        # A real product with a similar name is not a typo: prednisolone is not prednisone.
+        if typo and reports < MIN_NAME_REPORTS:
+            return {"confirmed": True, "asked_as": name}
+    return {"confirmed": False, "asked_as": ""}
 
 
 @mcp.tool()
@@ -344,6 +403,7 @@ async def search_label_safety(drug: str, terms: list[str]) -> dict[str, Any]:
     return {
         **result,
         "label_read": label_name(label, drug),
+        "mixture": is_mixture(label, drug),
         "excerpts": excerpts,
         "label_effective_date": label.get("effective_time"),
         "label_id": label.get("set_id"),

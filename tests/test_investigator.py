@@ -5,7 +5,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from investigator_fakes import PLAN, STUDY, FakeAnalyst, make_tools, statistics
+from investigator_fakes import LABEL, PLAN, STUDY, FakeAnalyst, make_tools, statistics
 from pharma_assist.investigator.evidence import Evidence, EvidenceGraph
 from pharma_assist.investigator.playbook import Playbook, PlaybookStore
 from pharma_assist.investigator.service import ReviewError, open_investigations
@@ -22,6 +22,7 @@ from pharma_assist.investigator.workflow import (
     contains_label_quote,
     contains_quote,
     judge_study,
+    names_drug,
     new_investigation,
     split_terms,
 )
@@ -162,7 +163,10 @@ async def test_label_warning_can_be_quoted_by_the_reaction_name():
         LabelReading=LabelReading(warns=True, quote="TENDON RUPTURE"),
     )
     text = "WARNING: SERIOUS ADVERSE REACTIONS INCLUDING TENDINITIS, TENDON RUPTURE, PERIPHERAL"
-    state = await run(analyst, make_tools(excerpts=[{"section": "boxed_warning", "text": text}]))
+    tools = make_tools(excerpts=[{"section": "boxed_warning", "text": text}])
+    graph = build_investigator(analyst, tools, with_report=False)
+    question = "Can ciprofloxacin cause tendon rupture?"
+    state = await graph.ainvoke(new_investigation(question, Playbook()))
     assert state["evidence"]["LABEL"]["quote"] == "TENDON RUPTURE"
     assert state["assessment"]["verdict"] == "known risk"
 
@@ -345,6 +349,49 @@ async def test_other_questions_are_turned_away():
     assert len(analyst.asked) == 1
 
 
+async def ask(question, calls):
+    graph = build_investigator(FakeAnalyst(), make_tools(calls=calls), with_report=False)
+    return await graph.ainvoke(new_investigation(question, Playbook()))
+
+
+async def test_a_guessed_medicine_is_not_investigated():
+    """Seen in a real run: Ascoril, a cough syrup, was investigated as acetylcysteine."""
+    calls = []
+    state = await ask("Can ascoril be used to cause lactic acidosis?", calls)
+    assert state["status"] == "not_applicable"
+    assert "metformin, which may be wrong" in state["message"]
+    assert calls == [("confirm_drug", ["ascoril"])]
+
+
+async def test_a_medicine_that_cannot_be_checked_is_not_investigated():
+    graph = build_investigator(FakeAnalyst(), make_tools(fail=["confirm_drug"]), with_report=False)
+    question = "Can ascoril cause lactic acidosis?"
+    state = await graph.ainvoke(new_investigation(question, Playbook()))
+    assert state["status"] == "not_applicable"
+
+
+async def test_a_confirmed_brand_name_is_shown():
+    calls = []
+    state = await ask("Can Glucophage cause lactic acidosis?", calls)
+    assert 'You wrote "glucophage", which is metformin' in state["steps"][0]
+    assert state["assessment"]
+
+
+@pytest.mark.parametrize(
+    ("question", "drug", "named"),
+    [
+        ("Can Metformin cause rash?", "metformin hydrochloride", True),
+        ("Can valproate cause rash?", "valproic acid", False),
+        ("Can insulin aspart cause rash?", "insulin glargine", False),
+        ("Can ascoril cause rash?", "acetylcysteine", False),
+        ("Can calcium cause rash?", "calcium", True),
+        ("Can ascoril cause rash?", "calcium", False),
+    ],
+)
+def test_the_question_must_name_the_drug(question, drug, named):
+    assert names_drug(question, drug) is named
+
+
 async def test_findings_without_evidence_are_removed():
     report = Report(
         summary="s",
@@ -510,3 +557,52 @@ async def test_failure_has_a_safe_message(tmp_path):
         assert found.status == "failed"
         assert "secret" not in found.message
         assert [i.id for i in await service.recent()] == [started.id]
+
+
+def failing_writer(error, **answers):
+    def fail(*_):
+        raise error
+
+    return FakeAnalyst(Report=fail, **answers)
+
+
+async def write_with(analyst, tools=None):
+    graph = build_investigator(analyst, tools or make_tools(), checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "1"}}
+    return await graph.ainvoke(new_investigation(QUESTION, Playbook()), config)
+
+
+async def test_an_unusable_report_is_replaced_by_the_evidence():
+    """Seen in a real run: the model left out one field, and all the work was lost."""
+    state = await write_with(failing_writer(BadReplyError("bad")))
+    usual = await write_with(FakeAnalyst())
+    assert state["assessment"] == usual["assessment"]
+    assert "__interrupt__" in state  # a person still reviews it
+    report = state["report"]
+    assert report["summary"].startswith(f"Verdict: {state['assessment']['verdict']}.")
+    assert {i for f in report["findings"] for i in f["evidence_ids"]} == {"FAERS-1", "PMID-1"}
+    assert any("Listed the evidence" in step for step in state["steps"])
+
+
+async def test_a_plain_report_is_never_empty():
+    unclear = StudyReadings(studies=[STUDY.model_copy(update={"stance": "unclear"})])
+    analyst = failing_writer(BadReplyError("bad"), StudyReadings=unclear)
+    state = await write_with(analyst, make_tools(stats=statistics(prr=1.0)))
+    assert state["assessment"]["verdict"] == "no signal"
+    assert state["report"]["findings"]
+
+
+async def test_other_writer_failures_are_not_hidden():
+    with pytest.raises(TimeoutError):
+        await write_with(failing_writer(TimeoutError()))
+
+
+@pytest.mark.parametrize(("mixture", "stance"), [(True, "unclear"), (False, "supports")])
+async def test_a_warning_for_a_mixture_is_not_a_warning_for_one_drug(monkeypatch, mixture, stance):
+    """Seen in a real run: a label for three drugs made hair loss a known risk of amoxicillin."""
+    monkeypatch.setitem(LABEL, "mixture", mixture)
+    analyst = FakeAnalyst(LabelReading=LabelReading(warns=True, quote=WARNING))
+    state = await run(analyst, make_tools(excerpts=[{"section": "warnings", "text": WARNING}]))
+    assert state["evidence"]["LABEL"]["stance"] == stance
+    assert ("mixtures" in state["evidence"]["LABEL"]["summary"]) == mixture
+    assert (state["assessment"]["verdict"] == "known risk") != mixture

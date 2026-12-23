@@ -232,7 +232,8 @@ Each run saves its report in [`evals/results`](evals/results). CI fails if hybri
 
 ## Limits
 
-- A drug can have hundreds of labels. The investigator searches the safety sections of all of them, then reads one that matches, preferring tablets and injections over eye drops, creams and mixtures.
+- If a question uses a brand or foreign name, the investigator checks in FDA reports that it means the medicine the model chose, and refuses if it cannot tell. Many brands sold only outside the US are refused, and so are some misspellings. The active ingredient always works best.
+- A drug can have hundreds of labels. The investigator searches the safety sections of all of them, then reads one that matches, preferring tablets and injections over eye drops, creams and mixtures. If only mixtures with other medicines warn about the reaction, the label counts as unclear, because it does not say which medicine is to blame.
 - The benchmark has 52 pairs, chosen from published evidence but not reviewed by a clinician. It is too small to prove a small improvement. Some hard cases rest on studies of a whole drug class or have wide ranges, as their entries say.
 - Pairs on which good studies disagree were left out, such as ranitidine and cancer.
 - The documents and question sets are small, so scores show relative quality only.

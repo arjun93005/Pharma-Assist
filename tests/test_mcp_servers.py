@@ -167,6 +167,26 @@ async def test_drugs_without_a_standard_name_are_found(fake_web, standard_name, 
     assert any("activesubstancename" in s for s in searches) == fallback
 
 
+@pytest.mark.parametrize(
+    ("asked", "drug", "reports", "shared", "confirmed"),
+    [
+        ("paracetamol", "acetaminophen", 1000, 730, True),
+        ("ascoril", "acetylcysteine", 22, 2, False),
+        ("newbrand", "metformin", 5, 5, False),  # too few reports to tell
+        ("ibuprofin", "ibuprofen", 0, 0, True),  # a typo
+        ("prednisolone", "prednisone", 1000, 40, False),  # a similar name, but a real one
+    ],
+)
+async def test_drug_names_are_confirmed(fake_web, asked, drug, reports, shared, confirmed):
+    def answer(request):
+        total = shared if "activesubstancename" in request.url.params["search"] else reports
+        return httpx.Response(200, json={"meta": {"results": {"total": total}}})
+
+    fake_web(openfda, answer)
+    result = await openfda.confirm_drug(drug, [asked])
+    assert result == {"confirmed": confirmed, "asked_as": asked if confirmed else ""}
+
+
 async def test_unknown_names_are_replaced_by_names_in_use(fake_web):
     names = (
         "PROTHROMBIN TIME PROLONGED",
@@ -235,6 +255,37 @@ async def test_tablet_label_is_preferred_to_eye_drops_and_mixtures(fake_web):
     result = await openfda.search_label_safety("ciprofloxacin", ["tendon-rupture"])
     assert result["label_read"] == "ciprofloxacin (oral)"
     assert result["excerpts"][0]["text"] == "Risk of tendon rupture."
+
+
+@pytest.mark.parametrize(
+    ("generic", "brand", "asked", "mixture"),
+    [
+        ("AMOXICILLIN", "Amoxil", "amoxicillin", False),
+        ("METFORMIN HYDROCHLORIDE", "Metformin", "metformin", False),
+        ("OMEPRAZOLE MAGNESIUM, AMOXICILLIN AND RIFABUTIN", "Talicia", "amoxicillin", True),
+        ("OMEPRAZOLE MAGNESIUM, AMOXICILLIN AND RIFABUTIN", "Talicia", "Talicia", False),
+        ("LANSOPRAZOLE, AMOXICILLIN", "Lansoprazole, Amoxicillin", "amoxicillin", True),
+        ("AMOXICILLIN AND CLAVULANATE POTASSIUM", "X", "amoxicillin and clavulanate", False),
+        ("INSULIN GLARGINE", "Lantus", "insulin glargine", False),
+        ("ATORVASTATIN CALCIUM", "Lipitor", "Lipitor", False),
+    ],
+)
+def test_mixtures_are_recognised(generic, brand, asked, mixture):
+    label = {"openfda": {"generic_name": [generic], "brand_name": [brand]}}
+    assert openfda.is_mixture(label, asked) is mixture
+
+
+async def test_labels_are_read_until_one_is_for_this_drug_alone(fake_web):
+    mixture = make_label("X AND OTHER", "ORAL", warnings=["Rash seen."])
+    alone = make_label("X", "ORAL", warnings=["Rash seen."])
+
+    def answer(request):
+        page = [mixture] * 25 if "skip" not in request.url.params else [alone]
+        return httpx.Response(200, json=labels(*page, total=26))
+
+    fake_web(openfda, answer)
+    result = await openfda.search_label_safety("x", ["rash"])
+    assert (result["label_read"], result["mixture"]) == ("x (oral)", False)
 
 
 async def test_no_warning_means_no_label_has_one(fake_web):
