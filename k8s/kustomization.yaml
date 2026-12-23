@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pharma-assist
+resources:
+  - app.yaml
+  - stores.yaml
+images:
+  - name: pharma-assist
+    newName: ghcr.io/YOUR-GITHUB-NAME/pharma-assist # lower case
+    newTag: "1.0.0"
+configMapGenerator:
+  - name: pharma-assist
+    literals:
+      - APP_REDIS_URL=redis://redis:6379/0
+      - APP_QDRANT_URL=http://qdrant:6333
+      - APP_OPENFDA_MCP_URL=http://openfda:8001/mcp

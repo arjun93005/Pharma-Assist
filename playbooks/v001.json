@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "playbook": {
+    "min_reports": 3,
+    "min_prr": 2.0,
+    "min_chi_squared": 4.0,
+    "reports_weight": 1.5,
+    "study_weight": 1.0,
+    "max_study_points": 2.0,
+    "signal_threshold": 2.0,
+    "max_studies": 6,
+    "max_rounds": 2,
+    "planner_guidance": "",
+    "study_guidance": "",
+    "critic_guidance": ""
+  },
+  "parent": null,
+  "change": "First version",
+  "reason": "",
+  "scores": {}
+}

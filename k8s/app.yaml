@@ -1,0 +1,131 @@
+# One copy only: conversations and the keyword index live in this process.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1
+  strategy: {type: Recreate} # the uploads volume allows one pod at a time
+  selector:
+    matchLabels: {app: api}
+  template:
+    metadata:
+      labels: {app: api}
+    spec:
+      automountServiceAccountToken: false
+      # The Dockerfile's "app" user. Kubernetes needs the number to prove it is not root.
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
+      containers:
+        - name: api
+          image: pharma-assist
+          envFrom:
+            - configMapRef: {name: pharma-assist}
+            - secretRef: {name: pharma-assist}
+          ports: [{containerPort: 8000}]
+          # The first start downloads the embedding model, so allow it five minutes.
+          startupProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 30
+          volumeMounts:
+            - {name: uploads, mountPath: /app/data/uploads, subPath: uploads}
+            - {name: uploads, mountPath: /app/data/state, subPath: state}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: uploads
+          persistentVolumeClaim: {claimName: uploads}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: {app: api}
+  ports: [{port: 80, targetPort: 8000}]
+---
+# Workers share the queue, so this can be scaled freely.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: worker}
+  template:
+    metadata:
+      labels: {app: worker}
+    spec:
+      automountServiceAccountToken: false
+      # The Dockerfile's "app" user. Kubernetes needs the number to prove it is not root.
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
+      containers:
+        - name: worker
+          image: pharma-assist
+          command: [pharma-assist, worker]
+          envFrom:
+            - configMapRef: {name: pharma-assist}
+            - secretRef: {name: pharma-assist}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openfda
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: openfda}
+  template:
+    metadata:
+      labels: {app: openfda}
+    spec:
+      automountServiceAccountToken: false
+      # The Dockerfile's "app" user. Kubernetes needs the number to prove it is not root.
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000}
+      containers:
+        - name: openfda
+          image: pharma-assist
+          command: [python, -m, pharma_assist.mcp_servers.openfda, --http]
+          env:
+            - {name: OPENFDA_MCP_HOST, value: 0.0.0.0}
+          ports: [{containerPort: 8001}]
+          readinessProbe:
+            tcpSocket: {port: 8001}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openfda
+spec:
+  selector: {app: openfda}
+  ports: [{port: 8001, targetPort: 8001}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uploads
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pharma Assist</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f5f7f6, #121816); --card: light-dark(#fff, #1b2320);
+    --text: light-dark(#17211d, #e6edea); --muted: light-dark(#5a6963, #9aaba4);
+    --line: light-dark(#d8e0dc, #2e3a35); --accent: light-dark(#0b6b50, #5cc9a4);
+    --on-accent: light-dark(#fff, #0d1512); --error: light-dark(#a3261c, #ff9d92);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+  nav { display: flex; gap: 20px; font-size: .92rem; margin-bottom: 24px; }
+  nav a { color: var(--accent); }
+  nav [aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
+  h1 { margin: 0; font-size: 1.6rem; }
+  p { margin: 0; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  form { display: flex; gap: 8px; margin: 24px 0 12px; }
+  input { flex: 1; min-width: 0; padding: 12px 14px; font: inherit; color: inherit;
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: inherit; }
+  form button { padding: 0 20px; background: var(--accent); color: var(--on-accent); border: 0; font-weight: 600; }
+  button:disabled { opacity: .55; cursor: wait; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #examples { display: flex; flex-wrap: wrap; gap: 8px; }
+  #examples button { padding: 6px 12px; font-size: .88rem; text-align: left; }
+  #key { width: 100%; margin-bottom: 12px; }
+  article { margin-top: 20px; padding: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  article h2 { margin: 0 0 12px; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .answer a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .error { color: var(--error); }
+  details { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  summary { cursor: pointer; font-size: .92rem; }
+  details li, details p { font-size: .9rem; margin: 8px 0; }
+  ol { margin: 0; padding-left: 22px; }
+  pre { margin: 8px 0; padding: 12px; background: var(--bg); border-radius: 8px; font-size: .82rem;
+    white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <nav><a href="/">Investigate a side effect</a><a href="/ask" aria-current="page">Ask about products and sales</a></nav>
+  <h1>Pharma Assist</h1>
+  <p class="muted">Ask about products, policies, sales or public FDA data. The company, its products and its figures are fictional.</p>
+  <form id="form">
+    <input id="question" aria-label="Question" placeholder="What is the maximum dose of Velortin?" minlength="3" maxlength="2000" required autocomplete="off">
+    <button id="send">Ask</button>
+  </form>
+  <input id="key" type="password" aria-label="API key" placeholder="This server needs an API key" autocomplete="off" hidden>
+  <div id="examples">
+    <button type="button">How fast must I report an adverse event?</button>
+    <button type="button">Which region sold the most Dermovair in 2025?</button>
+    <button type="button">Can Cefavane be taken with ketoconazole?</button>
+  </div>
+  <div id="results" aria-live="polite"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let threadId = null;
+
+// Everything is added as text, never as HTML, so an answer cannot inject code into the page.
+function add(parent, tag, text = "", className = "") {
+  const element = parent.appendChild(document.createElement(tag));
+  element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function addSection(card, title, open = false) {
+  const details = add(card, "details");
+  details.open = open;
+  add(details, "summary", title);
+  return details;
+}
+
+function showAnswer(card, data) {
+  const box = add(card, "div", "", "answer");
+  const sources = data.sources.length ? addSection(card, `Sources (${data.sources.length})`) : null;
+  const targets = {};
+  for (const s of data.sources) {
+    targets[s.number] = add(sources, "p", `[${s.number}] ${s.title}, ${s.section}: ${s.text}`);
+  }
+  for (const part of data.answer.split(/(\[\d+\])/)) {
+    const target = targets[part.slice(1, -1)];
+    if (!target || !/^\[\d+\]$/.test(part)) { box.append(part); continue; }
+    const link = add(box, "a", part);
+    link.href = "#";
+    link.onclick = (event) => {
+      event.preventDefault();
+      sources.open = true;
+      target.scrollIntoView({ block: "center" });
+    };
+  }
+  if (data.tool_calls.length) {
+    const tools = addSection(card, `Tool calls (${data.tool_calls.length})`);
+    for (const call of data.tool_calls) {
+      add(tools, "p", call.name + (call.ok ? "" : " (failed)"));
+      add(tools, "pre", `${Object.values(call.args).join("\n")}\n\n${call.output}`);
+    }
+  }
+  const steps = addSection(card, `Steps (${(data.latency_ms / 1000).toFixed(1)} s)`);
+  const list = add(steps, "ol");
+  data.steps.forEach((step) => add(list, "li", step));
+}
+
+async function ask(question) {
+  const card = document.createElement("article");
+  $("results").prepend(card);
+  add(card, "h2", question);
+  const progress = add(card, "p", "Reading the question…", "muted");
+  $("send").disabled = true;
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if ($("key").value) headers["X-API-Key"] = $("key").value;
+    const body = { question, ...(threadId && { thread_id: threadId }) };
+    const response = await fetch("/v1/ask/stream", { method: "POST", headers, body: JSON.stringify(body) });
+    if (!response.ok) {
+      if (response.status === 401) $("key").hidden = false;
+      throw new Error((await response.json()).error.message);
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "", finished = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const events = buffer.split("\n\n");
+      buffer = events.pop();
+      for (const event of events) {
+        const [, name, json] = event.match(/^event: (\w+)\ndata: (.*)$/s);
+        const data = JSON.parse(json);
+        if (name === "step") progress.textContent = data.message;
+        if (name === "error") throw new Error(data.message);
+        if (name === "answer") {
+          threadId = data.thread_id;
+          finished = true;
+          progress.remove();
+          showAnswer(card, data);
+        }
+      }
+    }
+    if (!finished) throw new Error("The connection closed before the answer arrived.");
+  } catch (error) {
+    progress.className = "error";
+    progress.textContent = error.message;
+  } finally {
+    $("send").disabled = false;
+  }
+}
+
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  if ($("send").disabled) return;
+  const question = $("question").value.trim();
+  if (question.length < 3) return;
+  $("question").value = "";
+  ask(question);
+};
+$("examples").onclick = (event) => {
+  if (event.target.tagName === "BUTTON" && !$("send").disabled) ask(event.target.textContent);
+};
+</script>
+</body>
+</html>

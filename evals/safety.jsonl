@@ -1,0 +1,24 @@
+{"drug": "metformin", "reaction": "lactic acidosis", "linked": true, "split": "dev"}
+{"drug": "atorvastatin", "reaction": "rhabdomyolysis", "linked": true, "split": "dev"}
+{"drug": "lisinopril", "reaction": "angioedema", "linked": true, "split": "dev"}
+{"drug": "ciprofloxacin", "reaction": "tendon rupture", "linked": true, "split": "dev"}
+{"drug": "clozapine", "reaction": "agranulocytosis", "linked": true, "split": "dev"}
+{"drug": "ibuprofen", "reaction": "gastrointestinal bleeding", "linked": true, "split": "dev"}
+{"drug": "loratadine", "reaction": "tendon rupture", "linked": false, "split": "dev"}
+{"drug": "levothyroxine", "reaction": "agranulocytosis", "linked": false, "split": "dev"}
+{"drug": "metformin", "reaction": "pulmonary fibrosis", "linked": false, "split": "dev"}
+{"drug": "amoxicillin", "reaction": "osteonecrosis of the jaw", "linked": false, "split": "dev"}
+{"drug": "lisinopril", "reaction": "tardive dyskinesia", "linked": false, "split": "dev"}
+{"drug": "atorvastatin", "reaction": "osteonecrosis of the jaw", "linked": false, "split": "dev"}
+{"drug": "amiodarone", "reaction": "pulmonary fibrosis", "linked": true, "split": "holdout"}
+{"drug": "lamotrigine", "reaction": "Stevens-Johnson syndrome", "linked": true, "split": "holdout"}
+{"drug": "valproic acid", "reaction": "pancreatitis", "linked": true, "split": "holdout"}
+{"drug": "canagliflozin", "reaction": "diabetic ketoacidosis", "linked": true, "split": "holdout"}
+{"drug": "alendronate", "reaction": "osteonecrosis of the jaw", "linked": true, "split": "holdout"}
+{"drug": "haloperidol", "reaction": "tardive dyskinesia", "linked": true, "split": "holdout"}
+{"drug": "loratadine", "reaction": "agranulocytosis", "linked": false, "split": "holdout"}
+{"drug": "levothyroxine", "reaction": "tendon rupture", "linked": false, "split": "holdout"}
+{"drug": "cetirizine", "reaction": "pulmonary fibrosis", "linked": false, "split": "holdout"}
+{"drug": "amlodipine", "reaction": "osteonecrosis of the jaw", "linked": false, "split": "holdout"}
+{"drug": "montelukast", "reaction": "lactic acidosis", "linked": false, "split": "holdout"}
+{"drug": "finasteride", "reaction": "rhabdomyolysis", "linked": false, "split": "holdout"}

@@ -1,0 +1,49 @@
+services:
+  api:
+    build: &app {context: ., target: app}
+    ports: ["127.0.0.1:8000:8000"]
+    env_file: .env
+    environment:
+      APP_REDIS_URL: redis://redis:6379/0
+      APP_QDRANT_URL: http://qdrant:6333
+      APP_OPENFDA_MCP_URL: http://openfda:8001/mcp
+    volumes: ["uploads:/app/data/uploads", "state:/app/data/state"]
+    depends_on: [redis, qdrant, openfda]
+    restart: on-failure
+
+  worker:
+    build: *app
+    command: ["pharma-assist", "worker"]
+    env_file: .env
+    environment:
+      APP_REDIS_URL: redis://redis:6379/0
+    healthcheck:
+      disable: true
+    depends_on: [redis]
+    restart: on-failure
+
+  # Runs only when asked: docker compose run --rm --build spark
+  spark:
+    build: {context: ., target: spark}
+    profiles: [spark]
+    volumes: ["./output:/output"]
+
+  openfda:
+    build: *app
+    command: ["python", "-m", "pharma_assist.mcp_servers.openfda", "--http"]
+    environment:
+      OPENFDA_MCP_HOST: 0.0.0.0
+    healthcheck:
+      disable: true
+
+  redis:
+    image: redis:7-alpine
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.0
+    volumes: ["vectors:/qdrant/storage"]
+
+volumes:
+  uploads:
+  state:
+  vectors:

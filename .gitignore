@@ -1,0 +1,25 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[oc]
+*.egg-info
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Created when the app runs
+data/analytics.db
+data/index/
+data/uploads/
+data/state/
+
+output/
+setup.log
+*.xlsx
+
+# First version of this project, kept locally
+_original/

@@ -1,0 +1,53 @@
+{
+  "embedding": "hash",
+  "rows": [
+    {
+      "chunk_size": 150,
+      "mode": "keyword",
+      "hit@5": 0.812,
+      "hit@1": 0.594,
+      "mrr": 0.676,
+      "ndcg@5": 0.704
+    },
+    {
+      "chunk_size": 150,
+      "mode": "dense",
+      "hit@5": 0.906,
+      "hit@1": 0.5,
+      "mrr": 0.654,
+      "ndcg@5": 0.705
+    },
+    {
+      "chunk_size": 150,
+      "mode": "hybrid",
+      "hit@5": 0.844,
+      "hit@1": 0.531,
+      "mrr": 0.66,
+      "ndcg@5": 0.7
+    },
+    {
+      "chunk_size": 700,
+      "mode": "keyword",
+      "hit@5": 0.812,
+      "hit@1": 0.594,
+      "mrr": 0.681,
+      "ndcg@5": 0.706
+    },
+    {
+      "chunk_size": 700,
+      "mode": "dense",
+      "hit@5": 0.875,
+      "hit@1": 0.531,
+      "mrr": 0.664,
+      "ndcg@5": 0.705
+    },
+    {
+      "chunk_size": 700,
+      "mode": "hybrid",
+      "hit@5": 0.875,
+      "hit@1": 0.594,
+      "mrr": 0.708,
+      "ndcg@5": 0.749
+    }
+  ]
+}

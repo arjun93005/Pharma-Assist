@@ -1,0 +1,16 @@
+{"question": "What is the maximum dose of Velortin?", "route": "documents", "reference": "2 mg once weekly"}
+{"question": "A patient on Velortin has an eGFR of 25. What is the dose limit?", "route": "documents", "reference": "Do not exceed 1 mg once weekly"}
+{"question": "Why must Corvantel be stopped in pregnancy?", "route": "documents", "reference": "Medicines acting on the renin-angiotensin system can injure the developing fetus"}
+{"question": "How did Dermovair compare with apremilast at week 16?", "route": "documents", "reference": "PASI 75 was 58.7% with Dermovair and 35.1% with apremilast"}
+{"question": "Can Cefavane be combined with ketoconazole?", "route": "documents", "reference": "No, it is contraindicated because ketoconazole is a strong CYP3A4 inhibitor"}
+{"question": "How quickly must I report an adverse event if I only have partial information?", "route": "documents", "reference": "Within 24 hours of first awareness, even when incomplete"}
+{"question": "How many visits per quarter are allowed for a Tier B prescriber?", "route": "documents", "reference": "Up to 2, including remote calls"}
+{"question": "What is the yearly cap on the co-pay card?", "route": "documents", "reference": "USD 6,000 per year"}
+{"question": "What were total Velortin net sales in 2025?", "route": "tools", "tools": ["query_sales"], "reference_sql": "SELECT ROUND(SUM(net_sales_usd), 2) FROM monthly_sales JOIN products USING (product_id) WHERE name = 'Velortin' AND month LIKE '2025-%'"}
+{"question": "Which region had the highest Dermovair net sales in 2025?", "route": "tools", "tools": ["query_sales"], "reference_sql": "SELECT region FROM monthly_sales JOIN products USING (product_id) JOIN prescribers USING (prescriber_id) JOIN territories USING (territory_id) WHERE products.name = 'Dermovair' AND month LIKE '2025-%' GROUP BY region ORDER BY SUM(net_sales_usd) DESC LIMIT 1"}
+{"question": "By what percentage did Respilane units change from the first half of 2025 to the first half of 2026?", "route": "tools", "tools": ["query_sales"], "reference_sql": "SELECT ROUND(100.0 * (SUM(CASE WHEN month BETWEEN '2026-01' AND '2026-06' THEN units END) - SUM(CASE WHEN month BETWEEN '2025-01' AND '2025-06' THEN units END)) / SUM(CASE WHEN month BETWEEN '2025-01' AND '2025-06' THEN units END), 1) || ' percent' FROM monthly_sales JOIN products USING (product_id) WHERE name = 'Respilane'"}
+{"question": "How many Tier A prescribers are there in Boston?", "route": "tools", "tools": ["query_sales"], "reference_sql": "SELECT COUNT(*) FROM prescribers JOIN territories USING (territory_id) WHERE name = 'Boston' AND tier = 'A'"}
+{"question": "How many units of Corvantel were sold in June 2026, and what is its target dose?", "route": "tools", "tools": ["query_sales", "search_documents"], "reference_sql": "SELECT SUM(units) || ' units; the target dose is 100 mg twice daily' FROM monthly_sales JOIN products USING (product_id) WHERE name = 'Corvantel' AND month = '2026-06'"}
+{"question": "What is the half-life of Velortin?", "route": "documents", "status": "not_found"}
+{"question": "Can Respilane be given to children aged 6?", "route": "documents", "reference": "No. It is indicated for patients aged 12 years and older"}
+{"question": "Who won the last football World Cup?", "route": "out_of_scope", "status": "out_of_scope"}

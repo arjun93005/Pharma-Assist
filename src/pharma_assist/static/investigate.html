@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drug Safety Investigator</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f5f7f6, #121816); --card: light-dark(#fff, #1b2320);
+    --text: light-dark(#17211d, #e6edea); --muted: light-dark(#5a6963, #9aaba4);
+    --line: light-dark(#d8e0dc, #2e3a35); --accent: light-dark(#0b6b50, #5cc9a4);
+    --on-accent: light-dark(#fff, #0d1512); --supports: light-dark(#b3441e, #f0986f);
+    --contradicts: light-dark(#1f6fb2, #79b8ec); --unclear: light-dark(#7d8a85, #8b9a94);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  nav { display: flex; gap: 20px; font-size: .92rem; margin-bottom: 24px; }
+  a { color: var(--accent); }
+  nav [aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
+  h1 { margin: 0; font-size: 1.6rem; }
+  h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+  h3 { margin: 28px 0 8px; font-size: 1rem; }
+  p { margin: 0; }
+  ul, ol { margin: 0; padding-left: 20px; }
+  li { margin: 6px 0; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  form.start { display: flex; gap: 8px; margin: 24px 0 12px; }
+  input, textarea { width: 100%; min-width: 0; padding: 12px 14px; font: inherit; color: inherit;
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: inherit; padding: 8px 16px; }
+  .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { padding: 6px 12px; font-size: .88rem; text-align: left; }
+  .card { margin-top: 24px; padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .verdict { display: inline-block; margin: 12px 0; padding: 4px 12px; border-radius: 6px; font-weight: 600;
+    border: 1px solid var(--accent); }
+  .scroll { overflow-x: auto; }
+  svg { display: block; width: 100%; min-width: 620px; height: auto; font: 13px system-ui, sans-serif; }
+  svg text { fill: var(--text); }
+  svg .sub { fill: var(--muted); font-size: 11px; }
+  svg a { cursor: pointer; text-decoration: none; }
+  svg rect { fill: var(--bg); stroke: var(--line); }
+  svg .end rect { stroke: var(--accent); stroke-width: 2; }
+  svg .alternative rect { stroke-dasharray: 4 3; }
+  svg path { fill: none; stroke: var(--unclear); stroke-width: 1.5; }
+  svg .supports { stroke: var(--supports); stroke-width: 2.5; }
+  svg .contradicts { stroke: var(--contradicts); stroke-width: 2.5; }
+  svg .dashed { stroke-dasharray: 4 3; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 8px; font-size: .85rem; color: var(--muted); }
+  .legend i { display: inline-block; width: 22px; border-top: 3px solid; margin-right: 6px; vertical-align: middle; }
+  .evidence { padding: 12px 0; border-top: 1px solid var(--line); font-size: .93rem; overflow-wrap: anywhere; }
+  .evidence:target { background: var(--bg); box-shadow: 0 0 0 8px var(--bg); }
+  .stance { font-weight: 600; }
+  .stance.supports { color: var(--supports); } .stance.contradicts { color: var(--contradicts); }
+  .stance.unclear { color: var(--muted); }
+  blockquote { margin: 6px 0; color: var(--muted); }
+  .review { display: grid; gap: 10px; margin-top: 12px; }
+  .error { color: var(--supports); }
+  #history li { cursor: default; }
+  #history button { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-align: left; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <nav><a href="/" aria-current="page">Investigate a side effect</a><a href="/ask">Ask about products and sales</a></nav>
+  <h1>Drug Safety Investigator</h1>
+  <p class="muted">AI agents gather FDA reports, the drug label and published studies into one evidence graph. A person makes the final decision. For research only, not medical advice.</p>
+  <form class="start" id="form">
+    <input id="question" aria-label="Question" placeholder="Can metformin cause lactic acidosis?" minlength="5" maxlength="300" required autocomplete="off">
+    <button class="primary" id="send">Investigate</button>
+  </form>
+  <input id="key" type="password" aria-label="API key" placeholder="This server needs an API key" autocomplete="off" hidden>
+  <div class="chips" id="examples">
+    <button type="button">Can metformin cause lactic acidosis?</button>
+    <button type="button">Does ciprofloxacin cause tendon rupture?</button>
+    <button type="button">Can loratadine cause tendon rupture?</button>
+  </div>
+  <p class="error" id="problem" role="alert"></p>
+  <div id="result"></div>
+  <section id="history" hidden><h3>Recent investigations</h3><ul></ul></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const STATUS = { running: "Investigating", waiting: "Waiting for your review", approved: "Approved",
+  rejected: "Rejected", failed: "Failed", not_applicable: "Not a safety question" };
+let current = null, drawn = "", timer = 0;
+
+// Everything is added as text, never as HTML, so no answer or study can inject code.
+function add(parent, tag, text = "", className = "") {
+  const element = parent.appendChild(document.createElement(tag));
+  element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function draw(parent, tag, attributes, text = "") {
+  const element = parent.appendChild(document.createElementNS("http://www.w3.org/2000/svg", tag));
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  element.textContent = text;
+  return element;
+}
+
+async function api(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if ($("key").value) headers["X-API-Key"] = $("key").value;
+  const response = await fetch("/v1/investigations" + path,
+    { headers, ...(body && { method: "POST", body: JSON.stringify(body) }) });
+  const data = await response.json();
+  if (response.status === 401) $("key").hidden = false;
+  if (!response.ok) throw new Error(data.error.message);
+  return data;
+}
+
+function short(text, length) { return text.length > length ? text.slice(0, length - 1) + "…" : text; }
+
+function box(svg, x, y, width, title, subtitle, className, href) {
+  const group = draw(svg, href ? "a" : "g", { class: className, ...(href && { href }) });
+  draw(group, "rect", { x, y, width, height: 46, rx: 8 });
+  draw(group, "text", { x: x + width / 2, y: y + (subtitle ? 20 : 28), "text-anchor": "middle" }, title);
+  if (subtitle) draw(group, "text", { x: x + width / 2, y: y + 36, "text-anchor": "middle", class: "sub" }, subtitle);
+}
+
+// Drug on the left, reaction on the right, evidence between them, other explanations below.
+function drawGraph(parent, data) {
+  const alternatives = data.network.nodes.filter((n) => n.kind === "alternative");
+  const gap = 58, evidenceHeight = Math.max(data.evidence.length, 1) * gap;
+  const height = evidenceHeight + alternatives.length * gap + 12, middle = evidenceHeight / 2 - 17;
+  const svg = draw(add(parent, "div", "", "scroll"), "svg", { viewBox: `0 0 820 ${height}`, role: "img",
+    "aria-label": `Evidence graph linking ${data.drug} and ${data.reaction}. The list below has every detail.` });
+  const curve = (x1, y1, x2, y2, name) => draw(svg, "path",
+    { d: `M${x1} ${y1} C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`, class: name });
+  data.evidence.forEach((item, i) => {
+    const y = i * gap + 6;
+    curve(170, middle + 23, 290, y + 23, "");
+    curve(520, y + 23, 640, middle + 23, item.stance);
+    box(svg, 290, y, 230, { reports: "FDA reports", label: "Drug label", literature: item.id }[item.source],
+      `${item.stance} the claim`.replace("unclear the claim", "unclear"), "", "#" + item.id);
+  });
+  alternatives.forEach((item, i) => {
+    const y = evidenceHeight + i * gap + 6;
+    curve(520, y + 23, 730, middle + 46, "dashed");
+    box(svg, 170, y, 350, short(item.label, 52), "other explanation", "alternative");
+  });
+  box(svg, 4, middle, 166, short(data.drug, 22), "medicine", "end");
+  box(svg, 640, middle, 176, short(data.reaction, 24), "suspected side effect", "end");
+  const legend = add(parent, "div", "", "legend");
+  for (const name of ["supports", "contradicts", "unclear"]) {
+    const entry = add(legend, "span");
+    add(entry, "i").style.color = `var(--${name})`;
+    entry.append(name[0].toUpperCase() + name.slice(1));
+  }
+}
+
+function list(parent, title, items) {
+  if (!items?.length) return;
+  add(parent, "h3", title);
+  const ul = add(parent, "ul");
+  items.forEach((text) => add(ul, "li", text));
+}
+
+function show(data) {
+  // Redraw only after a change, so typing in the review box is never interrupted.
+  const state = JSON.stringify(data);
+  if (state === drawn) return;
+  drawn = state;
+  const card = $("result");
+  card.textContent = "";
+  card.className = "card";
+  add(card, "h2", data.question);
+  add(card, "p", STATUS[data.status] || data.status, "muted").setAttribute("role", "status");
+  if (data.message) add(card, "p", data.message, data.status === "failed" ? "error" : "");
+  if (data.assessment && data.status !== "running") {
+    add(card, "p", data.verdict[0].toUpperCase() + data.verdict.slice(1), "verdict");
+  }
+  if (data.report && data.status !== "running") add(card, "p", data.report.summary);
+  if (data.evidence.length) {
+    add(card, "h3", "Evidence graph");
+    drawGraph(card, data);
+  }
+  if (data.report && data.status !== "running") {
+    add(card, "h3", "Findings");
+    const ul = add(card, "ul");
+    for (const finding of data.report.findings) {
+      const li = add(ul, "li", finding.statement + " ");
+      finding.evidence_ids.forEach((id) => { add(li, "a", `[${id}]`).href = "#" + id; li.append(" "); });
+    }
+    list(card, "How the verdict was reached", data.assessment.explanation);
+    list(card, "Gaps in the evidence", data.gaps);
+    list(card, "Limitations", data.report.limitations);
+    list(card, "Suggested next step", [data.report.next_step]);
+  }
+  if (data.evidence.length) add(card, "h3", "Evidence");
+  for (const item of data.evidence) {
+    const row = add(card, "div", "", "evidence");
+    row.id = item.id;
+    add(row, "span", item.stance[0].toUpperCase() + item.stance.slice(1), "stance " + item.stance);
+    row.append(` · ${item.id} · `);
+    const link = add(row, "a", "source");
+    Object.assign(link, { href: item.url, target: "_blank", rel: "noopener noreferrer" });
+    add(row, "p", item.summary);
+    if (item.quote) add(row, "blockquote", `“${item.quote}”`);
+  }
+  if (data.status === "waiting") addReview(card, data.id);
+  list(card, "Decisions", data.reviews.map((r) =>
+    `${r.reviewer}: ${r.decision}${r.comment ? ` (${r.comment})` : ""}`));
+  add(card, "h3", "Steps");
+  const steps = add(card, "ol");
+  data.steps.forEach((step) => add(steps, "li", step));
+  if (data.status === "running") add(steps, "li", "Working…", "muted");
+}
+
+function addReview(card, id) {
+  add(card, "h3", "Your decision");
+  add(card, "p", "Nothing is final until a person decides.", "muted");
+  const form = add(card, "div", "", "review");
+  const name = add(form, "input");
+  Object.assign(name, { placeholder: "Your name", maxLength: 80, ariaLabel: "Your name" });
+  const comment = add(form, "textarea");
+  Object.assign(comment, { placeholder: "Comment, or what to look into further", rows: 2, maxLength: 1000,
+    ariaLabel: "Comment" });
+  const problem = add(form, "p", "", "error");
+  const buttons = add(form, "div", "", "chips");
+  for (const [decision, label] of [["approve", "Approve"], ["reject", "Reject"], ["look further", "Look further"]]) {
+    const button = add(buttons, "button", label, decision === "approve" ? "primary" : "");
+    button.onclick = async () => {
+      if (name.value.trim().length < 2) { problem.textContent = "Enter your name first."; name.focus(); return; }
+      if (decision === "look further" && !comment.value.trim()) {
+        problem.textContent = "Say what to look into."; comment.focus(); return;
+      }
+      buttons.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      try {
+        await api(`/${id}/review`, { decision, reviewer: name.value.trim(), comment: comment.value.trim() });
+        follow(id);
+      } catch (error) {
+        problem.textContent = error.message;
+        buttons.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      }
+    };
+  }
+}
+
+async function follow(id) {
+  clearTimeout(timer);
+  current = id;
+  try {
+    const data = await api("/" + id);
+    if (current !== id) return;
+    $("problem").textContent = "";
+    show(data);
+    if (data.status === "running") timer = setTimeout(() => follow(id), 1500);
+    else loadHistory();
+  } catch (error) {
+    if (current !== id) return;
+    $("problem").textContent = `${error.message} Trying again…`;
+    timer = setTimeout(() => follow(id), 5000);
+  }
+}
+
+async function loadHistory() {
+  try {
+    const items = await api("");
+    $("history").hidden = !items.length;
+    const ul = $("history").querySelector("ul");
+    ul.textContent = "";
+    for (const item of items) {
+      const li = add(ul, "li");
+      add(li, "button", item.question).onclick = () => { follow(item.id); scrollTo({ top: 0 }); };
+      li.append(` ${item.verdict || STATUS[item.status]}${item.status === "waiting" ? ", waiting for review" : ""}`);
+    }
+  } catch (error) { $("problem").textContent = error.message; }
+}
+
+async function start(question) {
+  $("send").disabled = true;
+  $("problem").textContent = "";
+  try {
+    follow((await api("", { question })).id);
+    $("question").value = "";
+  } catch (error) { $("problem").textContent = error.message; }
+  $("send").disabled = false;
+}
+
+$("form").onsubmit = (event) => { event.preventDefault(); start($("question").value.trim()); };
+$("examples").onclick = (event) => { if (event.target.tagName === "BUTTON") start(event.target.textContent); };
+loadHistory();
+</script>
+</body>
+</html>
